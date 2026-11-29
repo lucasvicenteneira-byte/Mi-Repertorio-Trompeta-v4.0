@@ -1,0 +1,89 @@
+name: Generar APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Compilar APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+
+      # Permite dos formas de subir el proyecto: las carpetas ya descomprimidas,
+      # o únicamente el archivo MiRepertorioTrompeta.zip en la raíz del repositorio.
+      - name: Preparar el proyecto
+        run: |
+          if [ ! -f settings.gradle ]; then
+            mapfile -t zips < <(find . -maxdepth 1 -iname '*.zip')
+            if [ "${#zips[@]}" -ne 1 ]; then
+              echo "::error::Sube el proyecto, o exactamente un archivo .zip del proyecto, a la raíz del repositorio (encontrados: ${#zips[@]})."
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/zip"
+            unzip -q "${zips[0]}" -d "$RUNNER_TEMP/zip"
+            ajustes=$(find "$RUNNER_TEMP/zip" -name settings.gradle | head -n 1)
+            if [ -z "$ajustes" ]; then
+              echo "::error::El .zip no contiene el proyecto (falta settings.gradle)."
+              exit 1
+            fi
+            cp -R "$(dirname "$ajustes")"/. .
+          fi
+
+      - name: Instalar Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Probar la copia de seguridad
+        run: |
+          mkdir -p "$RUNNER_TEMP/pruebas"
+          javac -encoding utf-8 -d "$RUNNER_TEMP/pruebas" app/src/main/java/com/mirepertorio/trompeta/Respaldo.java pruebas/PruebaRespaldo.java
+          java -cp "$RUNNER_TEMP/pruebas" com.mirepertorio.trompeta.PruebaRespaldo
+
+      - name: Preparar la firma personal
+        env:
+          FIRMA_BASE64: ${{ secrets.FIRMA_KEYSTORE_BASE64 }}
+          FIRMA_CONTRASENA: ${{ secrets.FIRMA_CONTRASENA }}
+        run: |
+          if [ -n "$FIRMA_BASE64" ] && [ -n "$FIRMA_CONTRASENA" ]; then
+            printf '%s' "$FIRMA_BASE64" | base64 --decode --ignore-garbage > "$RUNNER_TEMP/firma.p12"
+            if ! keytool -list -keystore "$RUNNER_TEMP/firma.p12" -storetype PKCS12 -storepass:env FIRMA_CONTRASENA -alias trompeta > /dev/null; then
+              echo "::error::Los secretos de firma no son correctos. Vuelve a copiarlos."
+              exit 1
+            fi
+            echo "FIRMA_ARCHIVO=$RUNNER_TEMP/firma.p12" >> "$GITHUB_ENV"
+            echo "Se usará tu firma personal."
+          elif [ -n "$FIRMA_BASE64$FIRMA_CONTRASENA" ]; then
+            echo "::error::Falta uno de los dos secretos: FIRMA_KEYSTORE_BASE64 y FIRMA_CONTRASENA."
+            exit 1
+          else
+            echo "::warning::Sin firma personal. El APK se puede instalar, pero el siguiente que generes NO podrá actualizarlo (habría que desinstalar y se perderían los datos). Configura los secretos antes de guardar canciones."
+          fi
+
+      - name: Compilar el APK
+        env:
+          FIRMA_CONTRASENA: ${{ secrets.FIRMA_CONTRASENA }}
+        run: bash gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verificar la firma y preparar la descarga
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          herramientas=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$herramientas/apksigner" verify --print-certs "$apk"
+          mkdir -p salida
+          cp "$apk" "salida/MiRepertorioTrompeta-1.0.${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Publicar el APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: MiRepertorioTrompeta-APK
+          path: salida/*.apk
+          if-no-files-found: error
