@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+// La firma personal se lee de variables de entorno (secretos de GitHub).
+// Nunca se guardan claves ni contraseñas dentro del proyecto.
+def firmaArchivo = System.getenv('FIRMA_ARCHIVO')
+def firmaClave = System.getenv('FIRMA_CONTRASENA')
+def hayFirmaPersonal = firmaArchivo && firmaClave && file(firmaArchivo).exists()
+
+android {
+    namespace 'com.mirepertorio.trompeta'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.mirepertorio.trompeta'
+        minSdk 26
+        targetSdk 34
+        // Cada compilación en GitHub recibe un número mayor, para poder actualizar.
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
+        versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+    }
+
+    signingConfigs {
+        if (hayFirmaPersonal) {
+            personal {
+                storeFile file(firmaArchivo)
+                storePassword firmaClave
+                keyAlias 'trompeta'
+                keyPassword firmaClave
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig hayFirmaPersonal ? signingConfigs.personal : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}

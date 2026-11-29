@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="azul_marino">#14293E</color>
+    <color name="marfil">#F3F2EE</color>
+
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/marfil</item>
+        <item name="android:statusBarColor">@color/azul_marino</item>
+        <item name="android:navigationBarColor">@color/marfil</item>
+        <item name="android:colorPrimary">@color/azul_marino</item>
+        <item name="android:colorAccent">#B58A32</item>
+    </style>
+</resources>
